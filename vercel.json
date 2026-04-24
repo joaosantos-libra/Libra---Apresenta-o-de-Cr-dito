@@ -1,0 +1,60 @@
+export const config = { runtime: 'edge' };
+
+export default async function handler(req) {
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
+  }
+
+  try {
+    const { prompt, pdfB64, imageContents, tipo } = await req.json();
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+
+    if (!apiKey) {
+      return new Response(JSON.stringify({ error: 'API Key não configurada.' }), { status: 500 });
+    }
+
+    const content = [];
+
+    // Add PDF
+    if (pdfB64) {
+      content.push({
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: pdfB64 }
+      });
+    }
+
+    // Add images
+    if (imageContents && imageContents.length > 0) {
+      imageContents.forEach(img => content.push(img));
+    }
+
+    // Add prompt
+    content.push({ type: 'text', text: prompt });
+
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 2000,
+        messages: [{ role: 'user', content }]
+      })
+    });
+
+    const data = await response.json();
+
+    if (data.error) {
+      return new Response(JSON.stringify({ error: data.error.message }), { status: 500 });
+    }
+
+    const text = data.content?.map(b => b.text || '').join('') || '';
+    return new Response(JSON.stringify({ text }), { status: 200 });
+
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+  }
+}
